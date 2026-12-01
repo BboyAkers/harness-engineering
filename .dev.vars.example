@@ -3,3 +3,4 @@
 # any extra services they need.
 
 OPENAI_API_KEY=sk-...
+DATABASE_URL=postgresql://user:password@host/database
