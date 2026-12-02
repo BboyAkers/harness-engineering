@@ -197,9 +197,11 @@ function toTranscript(events: AgentEvent[]): { turns: Turn[]; running: boolean }
 export function TaskPane({
   events,
   send,
+  connected,
 }: {
   events: AgentEvent[];
-  send: (message: ClientMessage) => void;
+  send: (message: ClientMessage) => boolean;
+  connected: boolean;
 }) {
   const [input, setInput] = useState("");
   const [supervised, setSupervised] = useState(false);
@@ -207,9 +209,10 @@ export function TaskPane({
 
   function submit() {
     const text = input.trim();
-    if (!text) return;
-    send({ type: "submit_task", input: text, mode: supervised ? "supervised" : "default" });
-    setInput("");
+    if (!text || !connected) return;
+    if (send({ type: "submit_task", input: text, mode: supervised ? "supervised" : "default" })) {
+      setInput("");
+    }
   }
 
   async function clearMemory() {
@@ -269,7 +272,7 @@ export function TaskPane({
                 size="icon"
                 className="size-8 rounded-full"
                 onClick={submit}
-                disabled={!input.trim()}
+                disabled={!connected || !input.trim()}
               >
                 <ArrowUp className="size-4" />
               </Button>

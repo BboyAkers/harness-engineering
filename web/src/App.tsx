@@ -45,7 +45,7 @@ export function App() {
           </div>
         </header>
         <main className="grid min-h-0 flex-1 grid-cols-2">
-          <TaskPane events={events} send={send} />
+          <TaskPane events={events} send={send} connected={connected} />
           <InspectorPane events={events} />
         </main>
       </div>

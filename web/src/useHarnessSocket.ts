@@ -11,21 +11,48 @@ export function useHarnessSocket() {
   const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const socket = new WebSocket(WS_URL);
-    socketRef.current = socket;
+    let disposed = false;
+    let reconnectTimer: number | undefined;
 
-    socket.onopen = () => setConnected(true);
-    socket.onclose = () => setConnected(false);
-    socket.onmessage = (e) => {
-      const event = JSON.parse(e.data) as AgentEvent;
-      setEvents((prev) => [...prev, event]);
+    function connect() {
+      const socket = new WebSocket(WS_URL);
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        if (disposed || socketRef.current !== socket) return;
+        setConnected(true);
+        setEvents([]);
+      };
+      socket.onclose = () => {
+        if (disposed || socketRef.current !== socket) return;
+        setConnected(false);
+        reconnectTimer = window.setTimeout(connect, 1000);
+      };
+      socket.onmessage = (event) => {
+        if (socketRef.current !== socket) return;
+        const data = JSON.parse(event.data) as AgentEvent;
+        setEvents((previous) => [...previous, data]);
+      };
+      socket.onerror = () => {
+        socket.close();
+      };
+    }
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      socketRef.current?.close();
+      socketRef.current = null;
     };
-
-    return () => socket.close();
   }, []);
 
   const send = useCallback((message: ClientMessage) => {
-    socketRef.current?.send(JSON.stringify(message));
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
+    return true;
   }, []);
 
   return { events, connected, send };
