@@ -1,4 +1,4 @@
-import { openai } from "@ai-sdk/openai";
+import { openai, createOpenAI } from "@ai-sdk/openai";
 
 // The one place the model is configured.
 //   - cheaper for a workshop → a "-mini" / "-nano" variant (e.g. "gpt-5-mini")
@@ -6,4 +6,9 @@ import { openai } from "@ai-sdk/openai";
 //
 // The provider reads OPENAI_API_KEY from the environment at request time
 // (the server loads it from .dev.vars on startup).
-export const model = openai("gpt-5.5");
+export const gateway = createOpenAI({
+  baseURL: process.env.GATEWAY_BASE_URL,
+  apiKey: process.env.GATEWAY_API_KEY,
+});
+
+export const model = gateway("Olares/inkling-2-mini-sq-20");
