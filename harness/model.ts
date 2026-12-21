@@ -11,4 +11,4 @@ export const gateway = createOpenAI({
   apiKey: process.env.GATEWAY_API_KEY,
 });
 
-export const model = gateway("Olares/inkling-2-mini-sq-20");
+export const model = gateway("Olares/unsloth/Qwen4-35B-A3B-GGUF:UD-IQ3_S");

@@ -1,11 +1,31 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { runInSandbox, type SandboxApi } from "./sandbox";
 
-// The tool SCHEMAS the model sees. Note there's no `execute` anymore.
-//
-// In Lesson 1 the AI SDK ran the tools for us. To make tool calls DURABLE we
-// take execution back: the harness runs each tool itself (see `runTool`), so
-// every call can be wrapped in its own DBOS step and run exactly once.
+
+type Charge = { id: string; amount: number; date: string; description: string };
+
+const CHARGES: Record<string, Charge[]> = {
+  cus_88121: [
+   { id: "ch_001", amount: 4900, date: "2026-05-01", description: "Pro plan — monthly" },
+    { id: "ch_002", amount: 4900, date: "2026-05-01", description: "Pro plan — monthly" },
+    { id: "ch_003", amount: 1500, date: "2026-04-18", description: "Extra seats" },
+  ],
+};
+
+const searchKB = (q: string) => {
+  const query = String(q ?? "").toLowerCase();
+      const hits = Object.entries(KNOWLEDGE_BASE)
+        .filter(([key]) => query.includes(key))
+        .map(([, article]) => article);
+      return { articles: hits.length ? hits : ["No exact match — use your judgment."] };
+};
+
+const sandboxApi: SandboxApi = {
+  getCharges: (customerId: string) => CHARGES[customerId] ?? [],
+  searchKnowledgeBase: async(query: string) => searchKB(query),
+}
+
 export const tools = {
   searchKnowledgeBase: tool({
     description: "Search the support knowledge base for relevant articles.",
@@ -25,6 +45,17 @@ export const tools = {
   sendReply: tool({
     description: "Send the drafted reply to the customer. This really emails them.",
     inputSchema: z.object({ itemId: z.string(), draftId: z.string() }),
+  }),
+  runCode: tool({
+    description: [
+      "Run a JavaScript program (an async function body) to fetch and analyze data.",
+      "Available inside the program:",
+      "  • await tools.getCharges(customerId) → [{ id, amount (cents), date, description }]",
+      "  • await tools.searchKnowledgeBase(query) → string[]",
+      "  • console.log(...) for debugging",
+      "Use `return` to return your result (any JSON value).",
+    ].join("\n"),
+    inputSchema: z.object({ code: z.string() }),
   }),
 };
 
@@ -46,19 +77,18 @@ export async function runTool(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   switch (name) {
-    case "searchKnowledgeBase": {
-      const query = String(args.query ?? "").toLowerCase();
-      const hits = Object.entries(KNOWLEDGE_BASE)
-        .filter(([key]) => query.includes(key))
-        .map(([, article]) => article);
-      return { articles: hits.length ? hits : ["No exact match — use your judgment."] };
-    }
+    case "searchKnowledgeBase":
+      return { articles: searchKB(String(args.query ?? "")) };
     case "classifyItem":
       return { ok: true, itemId: args.itemId, category: args.category };
     case "draftReply":
       return { ok: true, draftId: `draft-${args.itemId}` };
     case "sendReply":
       return { sent: true, itemId: args.itemId, draftId: args.draftId };
+    case "runCode":
+      return runInSandbox(String(args.code ?? ""), sandboxApi);
+    case "getCharges":
+      return { charges: CHARGES[String(args.customerId) ?? ""]}
     default:
       throw new Error(`unknown tool: ${name}`);
   }
