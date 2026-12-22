@@ -6,9 +6,10 @@ import { emit } from "./bus";
 import { model } from "./model";
 import { tools, runTool } from "./tools";
 import { SYSTEM_PROMPT } from "./system-prompt";
+import { buildContext, estimateTokens, KEEP_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS, summarize } from "./memory";
 
 // A safety cap so a confused model can't loop forever.
-const MAX_STEPS = 10;
+const MAX_STEPS = 30;
 
 type ToolCall = { toolCallId: string; toolName: string; input: Record<string, unknown> };
 type Turn = { text: string; toolCalls: ToolCall[]; responseMessages: ModelMessage[] };
@@ -86,12 +87,40 @@ async function agentWorkflow(input: string): Promise<string> {
     { role: "user", content: input },
   ];
 
+  let turns: ModelMessage[][] = [];
+  let summary = '';
+
   let step = 0;
   while (step < MAX_STEPS) {
-    const turn = await DBOS.runStep(() => modelTurn(workflowId, messages), {
+
+    if(estimateTokens(turns.flat()) > MAX_CONTEXT_TOKENS) {
+      const old: ModelMessage[][] = []
+      while (turns.length > 1 && estimateTokens(turns.flat()) > KEEP_CONTEXT_TOKENS) {
+        const oldest = turns.shift();
+        if(oldest) old.push(oldest);
+      }
+
+      if(old.length > 0) {
+       summary = await DBOS.runStep(() => summarize(old, summary), { name: `summarize-${step}` });
+       const contextTokens = estimateTokens(buildContext(input, summary, turns));
+       await DBOS.runStep(
+         () => emit({ 
+          type: EventType.MemoryCompacted,
+          workflowId,
+          summarizedTurns: old.length,
+          contextTokens,
+          summary,
+        }), { name: `compacted-${step}` },
+       );
+      }
+    }
+
+    const context = buildContext(input, summary, turns);
+    const turn = await DBOS.runStep(() => modelTurn(workflowId, context), {
       name: `model-${step}`,
     });
-    messages.push(...turn.responseMessages);
+
+    const turnMessages: ModelMessage[] = [...turn.responseMessages];
 
     if (turn.toolCalls.length === 0) {
       await DBOS.runStep(
@@ -110,7 +139,7 @@ async function agentWorkflow(input: string): Promise<string> {
         name: `tool-${call.toolCallId}`,
       });
       // Feed the tool result back to the model on the next turn.
-      messages.push({
+      turnMessages.push({
         role: "tool",
         content: [
           {
@@ -122,7 +151,8 @@ async function agentWorkflow(input: string): Promise<string> {
         ],
       });
     }
-
+    
+    turns.push(turnMessages);
     step++;
   }
 
