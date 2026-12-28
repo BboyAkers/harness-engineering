@@ -75,6 +75,21 @@ export const tools = {
     description: "Send the drafted reply to the customer. This really emails them.",
     inputSchema: z.object({ itemId: z.string(), draftId: z.string() }),
   }),
+  issueRefund: tool({
+    description: "Issue a refund for a customer charge. IRREVERSIBLE! This moves real money.",
+    inputSchema: z.object({
+      customerId: z.string(),
+      chargeId: z.string(),
+      amountCents: z.number(),
+    }),
+  }),
+  handoff: tool({
+    description: "Hand off a work item to another agent.",
+    inputSchema: z.object({
+      to: z.string(),
+      reason: z.string(),
+    }),
+  }),
 };
 
 // ── The harness-owned executor ──────────────────────────────────────────────
@@ -98,6 +113,8 @@ export async function runTool(
       return { ok: true, draftId: `draft-${args.itemId}` };
     case "sendReply":
       return { sent: true, itemId: args.itemId, draftId: args.draftId };
+    case "issueRefund":
+      return { refunded: true, customerId: args.customerId, chargeId: args.chargeId, amountCents: args.amountCents };
     default:
       throw new Error(`unknown tool: ${name}`);
   }
